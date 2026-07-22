@@ -2,7 +2,11 @@ require("dotenv").config();
 
 const {
     Client,
-    GatewayIntentBits
+    GatewayIntentBits,
+    REST,
+    Routes,
+    SlashCommandBuilder,
+    PermissionFlagsBits
 } = require("discord.js");
 
 const {
@@ -26,59 +30,124 @@ const QUEUE_CHANNEL_ID = process.env.QUEUE_CHANNEL_ID;
 
 let activeGuilds = new Set();
 
+// Queue announcement toggle
+let queueEnabled = true;
 
-client.once("clientReady", () => {
+
+client.once("clientReady", async () => {
+
     console.log("--------------------------------");
     console.log(`✅ Logged in as ${client.user.tag}`);
     console.log("--------------------------------");
+
+    // Register slash command
+    const commands = [
+        new SlashCommandBuilder()
+            .setName("queuetts")
+            .setDescription("Enable or disable the queue announcement.")
+            .addBooleanOption(option =>
+                option
+                    .setName("enabled")
+                    .setDescription("True = enable, False = disable")
+                    .setRequired(true)
+            )
+            .setDefaultMemberPermissions(
+                PermissionFlagsBits.ManageGuild
+            )
+            .toJSON()
+    ];
+
+    const rest = new REST({ version: "10" })
+        .setToken(process.env.TOKEN);
+
+    try {
+
+        await rest.put(
+            Routes.applicationCommands(client.user.id),
+            { body: commands }
+        );
+
+        console.log("✅ Slash command registered.");
+
+    } catch (err) {
+
+        console.error(
+            "Failed to register slash command:",
+            err
+        );
+
+    }
+
+});
+
+
+// Slash command handler
+client.on("interactionCreate", async interaction => {
+
+    if (!interaction.isChatInputCommand()) return;
+
+    if (interaction.commandName !== "queuetts") return;
+
+    queueEnabled =
+        interaction.options.getBoolean("enabled");
+
+    await interaction.reply({
+
+        content: queueEnabled
+            ? "✅ Queue announcements ENABLED."
+            : "⛔ Queue announcements DISABLED.",
+
+        ephemeral: true
+
+    });
+
 });
 
 
 client.on("voiceStateUpdate", async (oldState, newState) => {
 
-    const member = newState.member;
+    // New toggle check
+    if (!queueEnabled) {
+        return;
+    }
 
+    const member = newState.member;
 
     // Ignore bots
     if (!member || member.user.bot) {
         return;
     }
 
-
     // Only detect new joins
     if (oldState.channelId) {
         return;
     }
-
 
     // Only queue VC
     if (newState.channelId !== QUEUE_CHANNEL_ID) {
         return;
     }
 
-
     const guild = newState.guild;
     const channel = newState.channel;
-
 
     console.log(
         `🎧 ${member.user.tag} joined queue`
     );
 
-
     if (activeGuilds.has(guild.id)) {
+
         console.log(
             "⏳ Announcement already playing"
         );
-        return;
-    }
 
+        return;
+
+    }
 
     activeGuilds.add(guild.id);
 
-
     let connection;
-
 
     try {
 
@@ -89,7 +158,7 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
             guildId: guild.id,
 
             adapterCreator:
-            guild.voiceAdapterCreator,
+                guild.voiceAdapterCreator,
 
             selfDeaf: false
 
@@ -101,7 +170,7 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
             behaviors: {
 
                 noSubscriber:
-                NoSubscriberBehavior.Play
+                    NoSubscriberBehavior.Play
 
             }
 
@@ -115,9 +184,7 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
 
         connection.subscribe(player);
 
-
         player.play(resource);
-
 
         console.log(
             "🔊 Playing announcement"
@@ -144,8 +211,6 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
                     "✅ Audio finished"
                 );
 
-
-                // Wait before leaving so the final packets send
                 setTimeout(() => {
 
                     try {
@@ -154,16 +219,13 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
 
                     } catch {}
 
-
                     activeGuilds.delete(
                         guild.id
                     );
 
-
                     console.log(
                         "👋 Left VC"
                     );
-
 
                 }, 3000);
 
@@ -180,13 +242,11 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
                     error
                 );
 
-
                 try {
 
                     connection.destroy();
 
                 } catch {}
-
 
                 activeGuilds.delete(
                     guild.id
@@ -196,13 +256,12 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
         );
 
 
-    } catch(error) {
+    } catch (error) {
 
         console.log(
             "❌ Voice connection error:",
             error
         );
-
 
         try {
 
@@ -211,7 +270,6 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
             }
 
         } catch {}
-
 
         activeGuilds.delete(
             guild.id
