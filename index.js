@@ -30,8 +30,15 @@ const client = new Client({
 
 const QUEUE_CHANNEL_ID = process.env.QUEUE_CHANNEL_ID;
 
+
 let activeGuilds = new Set();
+
 let queueEnabled = true;
+
+
+// Stores queue embeds
+let queueMessages = [];
+
 
 
 
@@ -43,41 +50,81 @@ client.once("clientReady", async () => {
 
 
     const commands = [
+
         new SlashCommandBuilder()
+
             .setName("queuetts")
-            .setDescription("Enable or disable queue TTS.")
+
+            .setDescription(
+                "Enable or disable queue TTS."
+            )
+
             .addBooleanOption(option =>
                 option
-                    .setName("enabled")
-                    .setDescription("Enable or disable announcements")
-                    .setRequired(true)
+                .setName("enabled")
+                .setDescription(
+                    "Enable or disable announcements"
+                )
+                .setRequired(true)
             )
+
             .setDefaultMemberPermissions(
                 PermissionFlagsBits.ManageGuild
             )
+
+            .toJSON(),
+
+
+
+        new SlashCommandBuilder()
+
+            .setName("claim")
+
+            .setDescription(
+                "Claim waiting users."
+            )
+
+            .setDefaultMemberPermissions(
+                PermissionFlagsBits.Administrator
+            )
+
             .toJSON()
+
     ];
 
 
-    const rest = new REST({ version: "10" })
+
+    const rest =
+        new REST({version:"10"})
         .setToken(process.env.TOKEN);
+
 
 
     try {
 
+
         await rest.put(
-            Routes.applicationCommands(client.user.id),
+
+            Routes.applicationCommands(
+                client.user.id
+            ),
+
             {
                 body: commands
             }
+
         );
 
-        console.log("✅ Slash command registered.");
-
-    } catch (error) {
 
         console.log(
-            "❌ Slash command error:",
+            "✅ Slash commands registered."
+        );
+
+
+    } catch(error) {
+
+        console.log(
+            "❌ Command error:",
             error
         );
 
@@ -87,56 +134,218 @@ client.once("clientReady", async () => {
 
 
 
-// Slash command
-client.on("interactionCreate", async interaction => {
-
-    if (!interaction.isChatInputCommand()) return;
-
-    if (interaction.commandName !== "queuetts") return;
 
 
-    queueEnabled =
-        interaction.options.getBoolean("enabled");
 
 
-    await interaction.reply({
+client.on(
+"interactionCreate",
+async interaction => {
 
-        content: queueEnabled
+
+    if (!interaction.isChatInputCommand())
+        return;
+
+
+
+
+    // Queue TTS toggle
+
+    if (
+        interaction.commandName === "queuetts"
+    ) {
+
+
+        queueEnabled =
+            interaction.options
+            .getBoolean("enabled");
+
+
+
+        await interaction.reply({
+
+            content:
+
+            queueEnabled
+
             ? "✅ Queue TTS enabled."
+
             : "⛔ Queue TTS disabled.",
 
-        ephemeral: true
 
-    });
+            ephemeral:true
+
+        });
+
+
+    }
+
+
+
+
+
+
+
+    // Claim command
+
+    if (
+        interaction.commandName === "claim"
+    ) {
+
+
+
+        let updated = 0;
+
+
+
+        for (
+            const data of queueMessages
+        ) {
+
+
+            try {
+
+
+                const oldEmbed =
+                    data.message.embeds[0];
+
+
+
+                if(!oldEmbed)
+                    continue;
+
+
+
+                const embed =
+                    EmbedBuilder.from(
+                        oldEmbed
+                    );
+
+
+
+                embed.spliceFields(
+                    1,
+                    1,
+                    {
+
+                        name:"Status",
+
+                        value:
+                        `🟢 Claimed by ${interaction.user}`,
+
+                        inline:true
+
+                    }
+                );
+
+
+
+                await data.message.edit({
+
+                    embeds:[
+                        embed
+                    ]
+
+                });
+
+
+
+                updated++;
+
+
+
+            } catch(error) {
+
+
+                console.log(
+                    "Claim error:",
+                    error.message
+                );
+
+
+            }
+
+
+        }
+
+
+
+
+
+        await interaction.reply({
+
+            content:
+
+            `✅ Updated ${updated} queue embed(s).`,
+
+            ephemeral:true
+
+        });
+
+
+
+    }
+
+
 
 });
 
 
 
-// Detect VC joins
-client.on("voiceStateUpdate", async (oldState, newState) => {
 
 
-    if (!queueEnabled) return;
 
 
-    const member = newState.member;
 
 
-    // Ignore bots
-    if (!member || member.user.bot) return;
+client.on(
+"voiceStateUpdate",
+async (oldState,newState)=>{
 
 
-    // Only new joins
-    if (oldState.channelId) return;
+    if(!queueEnabled)
+        return;
 
 
-    // Only queue channel
-    if (newState.channelId !== QUEUE_CHANNEL_ID) return;
+
+    const member =
+        newState.member;
 
 
-    const guild = newState.guild;
-    const channel = newState.channel;
+
+    if(
+        !member ||
+        member.user.bot
+    )
+        return;
+
+
+
+
+    if(oldState.channelId)
+        return;
+
+
+
+
+    if(
+        newState.channelId !==
+        QUEUE_CHANNEL_ID
+    )
+        return;
+
+
+
+
+
+    const guild =
+        newState.guild;
+
+
+
+    const channel =
+        newState.channel;
+
 
 
     console.log(
@@ -145,8 +354,14 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
 
 
 
-    // Send embed in VC chat
+
+
+
+
+    // Create embed
+
     try {
+
 
         const voiceChannel =
             await guild.channels.fetch(
@@ -154,62 +369,112 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
             );
 
 
-        if (
+
+        if(
             voiceChannel &&
             voiceChannel.isTextBased()
         ) {
 
 
-            const embed = new EmbedBuilder()
 
-                .setTitle("🎧 Queue Joined")
+            const embed =
+                new EmbedBuilder()
+
+
+                .setTitle(
+                    "🎧 Queue Joined"
+                )
+
 
                 .setDescription(
                     `${member} has joined the waiting room.`
                 )
 
+
                 .addFields(
+
                     {
-                        name: "User",
-                        value: member.user.tag,
-                        inline: true
+                        name:"User",
+                        value:
+                        member.user.tag,
+                        inline:true
                     },
+
+
                     {
-                        name: "Status",
-                        value: "Waiting",
-                        inline: true
+                        name:"Status",
+                        value:
+                        "Waiting",
+                        inline:true
                     }
+
                 )
+
 
                 .setTimestamp()
 
+
                 .setFooter({
-                    text: "Queue System"
+
+                    text:
+                    "Queue System"
+
                 });
 
 
 
-            await voiceChannel.send({
-                embeds: [embed]
+
+            const message =
+                await voiceChannel.send({
+
+                    embeds:[
+                        embed
+                    ]
+
+                });
+
+
+
+
+            queueMessages.push({
+
+                user:
+                member.id,
+
+                message:
+                message
+
             });
+
 
 
         }
 
 
-    } catch(error) {
+
+    } catch(error){
+
 
         console.log(
-            "⚠️ Embed message failed:",
+            "Embed error:",
             error.message
         );
+
 
     }
 
 
 
 
-    if (activeGuilds.has(guild.id)) {
+
+
+
+
+    if(
+        activeGuilds.has(
+            guild.id
+        )
+    ){
 
         console.log(
             "⏳ Already playing"
@@ -221,7 +486,10 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
 
 
 
-    activeGuilds.add(guild.id);
+    activeGuilds.add(
+        guild.id
+    );
+
 
 
     let connection;
@@ -231,44 +499,63 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
     try {
 
 
-        connection = joinVoiceChannel({
 
-            channelId: channel.id,
+        connection =
+            joinVoiceChannel({
 
-            guildId: guild.id,
+                channelId:
+                channel.id,
 
-            adapterCreator:
+
+                guildId:
+                guild.id,
+
+
+                adapterCreator:
                 guild.voiceAdapterCreator,
 
-            selfDeaf: false
 
-        });
+                selfDeaf:false
+
+            });
 
 
 
-        const player = createAudioPlayer({
 
-            behaviors: {
 
-                noSubscriber:
+        const player =
+            createAudioPlayer({
+
+                behaviors:{
+
+                    noSubscriber:
                     NoSubscriberBehavior.Play
 
-            }
+                }
 
-        });
+            });
 
 
 
-        const resource = createAudioResource(
-            "./sounds/queue.mp3"
+
+
+        const resource =
+            createAudioResource(
+                "./sounds/queue.mp3"
+            );
+
+
+
+
+
+        connection.subscribe(
+            player
         );
 
 
-
-        connection.subscribe(player);
-
-
-        player.play(resource);
+        player.play(
+            resource
+        );
 
 
 
@@ -278,9 +565,11 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
 
 
 
+
+
         player.on(
             AudioPlayerStatus.Playing,
-            () => {
+            ()=>{
 
                 console.log(
                     "▶️ Audio started"
@@ -291,9 +580,13 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
 
 
 
+
+
+
+
         player.on(
             AudioPlayerStatus.Idle,
-            () => {
+            ()=>{
 
 
                 console.log(
@@ -302,14 +595,15 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
 
 
 
-                setTimeout(() => {
+                setTimeout(()=>{
 
 
-                    try {
+                    try{
 
                         connection.destroy();
 
-                    } catch {}
+                    }catch{}
+
 
 
 
@@ -324,7 +618,9 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
                     );
 
 
-                }, 3000);
+
+                },3000);
+
 
 
             }
@@ -332,9 +628,13 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
 
 
 
+
+
+
+
         player.on(
             "error",
-            error => {
+            error=>{
 
 
                 console.log(
@@ -343,11 +643,13 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
                 );
 
 
-                try {
+
+                try{
 
                     connection.destroy();
 
-                } catch {}
+                }catch{}
+
 
 
                 activeGuilds.delete(
@@ -360,7 +662,11 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
 
 
 
-    } catch(error) {
+
+
+
+
+    }catch(error){
 
 
         console.log(
@@ -370,13 +676,13 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
 
 
 
-        try {
+        try{
 
-            if(connection) {
+            if(connection)
                 connection.destroy();
-            }
 
-        } catch {}
+        }catch{}
+
 
 
 
@@ -388,8 +694,14 @@ client.on("voiceStateUpdate", async (oldState, newState) => {
     }
 
 
+
 });
 
 
 
-client.login(process.env.TOKEN);
+
+
+
+client.login(
+    process.env.TOKEN
+);
